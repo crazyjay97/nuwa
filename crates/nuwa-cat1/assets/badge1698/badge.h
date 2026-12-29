@@ -10,7 +10,7 @@ typedef struct {
     bool clock_ok;
     int year, month, day, hour, minute, second;
     bool tilt_ok;
-    int ax, ay;
+    int ax, ay, az;
 } BadgeInput;
 
 typedef struct { int w, h; const uint8_t *a4; } Label;

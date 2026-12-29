@@ -134,7 +134,7 @@ static void badge_frame(BadgeInput *in)
 }
 ```
 
-For tilt controls, call `badge_read_tilt(in)` and read `in->ax` and `in->ay` when `in->tilt_ok` is true. The touch controller and accelerometer initialize on first use. The RTC interface reads the time without setting it. The linker removes unused functions.
+For tilt controls, call `badge_read_tilt(in)` and read the raw accelerometer values `in->ax`, `in->ay`, and `in->az` when `in->tilt_ok` is true. The touch controller and accelerometer initialize on first use. The RTC interface reads the time without setting it. The linker removes unused functions.
 
 To migrate a round display application from 0.2.0, remove `rtc` and `tilt` from the TOML file, change the callback parameter to a writable `BadgeInput *`, and read the required inputs in the callback. Add the following entry point to your application.
 

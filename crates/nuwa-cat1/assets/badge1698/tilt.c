@@ -33,7 +33,8 @@ void badge_read_tilt(BadgeInput *in)
     if (!ready) return;
     sc7a20h_accel_data_t xyz;
     if (sc7a20h_read_accel(&accel,&xyz)==SC7A20H_OK) {
-        in->ax=xyz.x; in->ay=xyz.y; in->tilt_ok=true;
+        in->ax=xyz.x; in->ay=xyz.y; in->az=xyz.z;
+        in->tilt_ok=true;
         failures=0;
     } else if (++failures>=5) {
         ready=false;
