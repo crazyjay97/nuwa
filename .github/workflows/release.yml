@@ -1,0 +1,95 @@
+name: Build and release Nuwa
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            platform: macos-arm64
+            host: aarch64-apple-darwin
+          - os: windows-2025
+            platform: windows-x64
+            host: x86_64-pc-windows-msvc
+          - os: ubuntu-24.04
+            platform: linux-x64
+            host: x86_64-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Select stable Rust and verify the host
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc -vV | tr -d '\r' | grep -Fx 'host: ${{ matrix.host }}'
+      - name: Check formatting and lint
+        if: runner.os == 'Linux'
+        run: |
+          rustup component add rustfmt clippy
+          cargo fmt --all -- --check
+          cargo clippy --workspace --locked --all-targets -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo build --workspace --locked --release --bins
+      - name: Package and test the extracted CLI
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            python .github/package.py ${{ matrix.platform }}
+          else
+            python3 .github/package.py ${{ matrix.platform }}
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nuwa-${{ matrix.platform }}
+          path: dist/nuwa-*-cli-${{ matrix.platform }}.*
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  release:
+    name: Publish GitHub Release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: nuwa-*
+          merge-multiple: true
+          path: dist
+      - name: Verify assets and publish
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          prefix="nuwa-${GITHUB_REF_NAME#v}-cli"
+          assets=("$prefix-macos-arm64.tar.gz" "$prefix-windows-x64.zip" "$prefix-linux-x64.tar.gz")
+          for asset in "${assets[@]}"; do test -s "$asset"; done
+          sha256sum "${assets[@]}" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "Nuwa $GITHUB_REF_NAME" \
+            --notes "Native CLI packages include nuwa, nuwa-cat1, SKILL.md and documentation. Windows also includes install.ps1. Firmware builds require a separate SDK, Zig 0.14.1 and ARM tools. See the [setup guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md)." \
+            "${assets[@]}" SHA256SUMS

@@ -2,7 +2,29 @@
 
 Nuwa is a Rust command-line tool for building, packaging, and flashing Cat.1 firmware. Applications are written in C.
 
+## Download Nuwa
+
+Get the [latest GitHub Release](https://github.com/crazyjay97/nuwa/releases/latest) or browse [all versions](https://github.com/crazyjay97/nuwa/releases). Download the CLI archive for your platform and verify its SHA-256 against `SHA256SUMS` before extracting it.
+
+| Platform | CLI archive | First command from the extracted directory |
+| --- | --- | --- |
+| macOS on Apple silicon | `nuwa-<version>-cli-macos-arm64.tar.gz` | `./nuwa cat1 help` |
+| Windows x64 | `nuwa-<version>-cli-windows-x64.zip` | `.\nuwa.exe cat1 help` |
+| Linux x64 | `nuwa-<version>-cli-linux-x64.tar.gz` | `./nuwa cat1 help` |
+
+Keep `nuwa` and `nuwa-cat1` in the same directory. Each archive includes this README, the guides, and [SKILL.md](SKILL.md). Windows also includes `install.ps1`. The CLI can check and flash supported application packages on its own. Building firmware also requires a [local SDK](#register-a-local-sdk), Zig 0.14.1, and [ARM tools or runtime libraries](docs/zig-build.md). These dependencies are separate from the CLI downloads.
+
+## Build with an AI assistant
+
+Give your coding assistant the [root SKILL.md](SKILL.md) and the path to your project or extracted CLI. The skill covers Nuwa and Zig installation, SDK setup, target selection, project creation, builds, offline checks, flashing, and recovery.
+
+> Read SKILL.md. Install any missing tools, create a 1698W project named MyBadge for NT26F8D0, build it, and verify the application package offline. Report its path and SHA-256. Leave USB untouched.
+
+See [AI setup and example prompts](docs/ai-build.md) to install the skill as `$nuwa-build` or authorize an APP0 update.
+
 ## Build on a Mac with Apple silicon
+
+The following instructions apply to the separate development kit. For the standalone CLI, follow the [installation steps in SKILL.md](SKILL.md).
 
 Extract `nuwa-0.5.1-macos-arm64.zip` and open Terminal in the directory containing `nuwa`. The development kit includes Zig, the files needed from the 1698W SDK 1.7.0, ARM runtime libraries, and two examples. These commands use a separate configuration so your registered SDK stays unchanged.
 
@@ -17,7 +39,7 @@ For NT26F9D0, use `cd MacTestF9D` instead. On macOS, `zig cc` compiles C, LLD li
 
 ## Flash a round display badge over USB on macOS
 
-Extract the universal Mac test archive and open Terminal in the directory containing `nuwa` and `nuwa-cat1`. You can flash an existing package without an SDK, Zig, ARM GCC, or a browser. Connect one badge and close any web pages, serial tools, or Studio sessions using it.
+Extract the macOS CLI archive or universal Mac test archive and open Terminal in the directory containing `nuwa` and `nuwa-cat1`. You can flash an existing package without an SDK, Zig, ARM GCC, or a browser. Connect one badge and close any web pages, serial tools, or Studio sessions using it.
 
 ```sh
 ./nuwa cat1 flash --probe
@@ -31,11 +53,11 @@ If an interrupted update leaves the badge in Boot mode, use a build from this re
 
 ## Build on Windows
 
-The Windows x64 release includes the Cat.1 adapter and Zig 0.14.1. When you run `nuwa cat1 build`, Zig Build schedules the build, ARM GCC 10.2.1 compiles and links the firmware, and Nuwa produces the base and application packages. The default workflow requires no Make, MSYS, or fcelf installation.
+The Windows CLI includes the Cat.1 adapter. Install Zig 0.14.1 separately unless you have a development kit that bundles it. When you run `nuwa cat1 build`, Zig Build schedules the build, ARM GCC 10.2.1 compiles and links the firmware, and Nuwa produces the base and application packages. The default workflow requires no Make, MSYS, or fcelf installation.
 
 ### Install Nuwa
 
-Extract the entire release archive and open PowerShell in the extracted directory. The installer places the executables in `%USERPROFILE%\.nuwa\bin` and adds that directory to your user PATH. It keeps the bundled Zig in `bin\zig`, outside PATH. Existing SDK registrations and cached toolchains remain available.
+Extract the entire release archive and open PowerShell in the extracted directory. The installer places the executables in `%USERPROFILE%\.nuwa\bin` and adds that directory to your user PATH. If present, the installer keeps the bundled Zig in `bin\zig`, outside PATH. Existing SDK registrations and cached toolchains remain available.
 
 ```powershell
 .\install.ps1
@@ -151,6 +173,12 @@ nuwa cat1 init Vsim --modem NT26F6D0 --base-pkg F6D_B
 - `badge1698` defaults to NT26F9D0 / F9D_A. For NT26F8D0, run `nuwa cat1 init MyBadge --board badge1698 --modem NT26F8D0` with an SDK that includes the complete F8D_A package. For an existing project, set both `modem = "NT26F8D0"` and `base_pkg = "F8D_A"`, then run a full build. **Never flash one model's firmware onto the other.** They have different application RAM layouts. The F8D_A round display driver still needs hardware validation.
 - `openkit` uses NT26F6D0 / F6D_A. `generic` defaults to NT26FCNB60WNA / F6B_A. The F9D_B VSIM package for NT26F9D0 has a different application start address from F9D_A. Use it only in a generic project configured for that package.
 - `nuwa cat1 build` runs a full build by default. `--incremental` reuses build results based on C source and header dependencies. Run a full build after changing the SDK, toolchain, or assets embedded through assembly. `nuwa cat1 clean` clears only the current application's `gccout/` directory.
+
+## Automated builds and releases
+
+[GitHub Actions](https://github.com/crazyjay97/nuwa/actions/workflows/release.yml) tests and packages the CLI on hosted macOS, Windows, and Linux runners. Pushes to `main`, pull requests targeting `main`, and manual runs produce downloadable artifacts for 14 days. Each runner extracts its archive and runs the launcher and Cat.1 adapter before uploading.
+
+To publish a release, update the workspace version in `Cargo.toml` and the corresponding entries in `Cargo.lock`, commit the changes, and push a matching tag such as `v0.5.1`. Once all three builds succeed, the workflow publishes the three archives and `SHA256SUMS` using the repository's built-in token. A mismatched tag stops packaging.
 
 ## Develop Nuwa
 
