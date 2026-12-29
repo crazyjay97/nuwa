@@ -2,6 +2,17 @@
 
 Nuwa is a Rust command-line tool for building, packaging, and flashing Cat.1 firmware. Applications are written in C.
 
+## Try the round display examples
+
+[MoonBun and DiceCup](https://github.com/crazyjay97/nuwa_cat1_examples) show how to build two games for a 1698W badge with NT26F8D0. Tilt to catch stars in MoonBun or shake the badge to roll dice with sound in DiceCup. Both projects include host tests and previews. You can build and check each package before connecting a device.
+
+These games use board features added after v0.5.1. Follow the [one-time setup](https://github.com/crazyjay97/nuwa_cat1_examples#one-time-setup) to build both CLI binaries from this branch. Once the SDK is registered, run these commands inside either game directory.
+
+```sh
+nuwa cat1 build
+nuwa cat1 flash --check
+```
+
 ## Download Nuwa
 
 Get the [latest GitHub Release](https://github.com/crazyjay97/nuwa/releases/latest) or browse [all versions](https://github.com/crazyjay97/nuwa/releases). Download the CLI archive for your platform and verify its SHA-256 against `SHA256SUMS` before extracting it.
