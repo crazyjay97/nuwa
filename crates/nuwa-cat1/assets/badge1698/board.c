@@ -13,7 +13,7 @@
 LIOT_ADD_DISPLAY(liot_gc9b72_dev);
 LIOT_ADD_TP_DEV(g_liot_tp_bl6178);
 
-typedef struct { uint16_t x,y; bool pressed; } Sample;
+typedef struct { uint16_t x,y; bool pressed, start; } Sample;
 static osMessageQueueId_t samples;
 static void transfer_done(void) {}
 
@@ -69,6 +69,7 @@ static void on_touch(liot_tp_touch_data_t *t,void *ctx)
     if (t->touch_cnt && t->point[0].event!=LIOT_TP_EVT_UP) {
         if (t->point[0].event==LIOT_TP_EVT_NONE) return;
         s.pressed=true; s.x=t->point[0].x; s.y=t->point[0].y;
+        s.start=t->point[0].event==LIOT_TP_EVT_DOWN;
     }
     if (osMessageQueuePut(samples,&s,0,0)!=osOK) {
         Sample old;
@@ -77,15 +78,30 @@ static void on_touch(liot_tp_touch_data_t *t,void *ctx)
     }
 }
 
+/* SDK 1.7's interrupt worker drops empty reports. BL6178 can signal
+ * release either as an explicit UP or by clearing its point count. */
+static int read_contact(liot_tp_handle_t tp,liot_tp_touch_data_t *data)
+{
+    int rc=g_liot_tp_bl6178.func.read_touch(tp,data);
+    if (!rc && data && !data->touch_cnt) {
+        data->touch_cnt=1;
+        data->point[0].event=LIOT_TP_EVT_UP;
+    }
+    return rc;
+}
+
 static bool open_touch(void)
 {
+    static liot_tp_sensor_t sensor;
     static liot_tp_config_t cfg={
         .interface_type=LIOT_TP_IF_I2C,
         .i2c={.num=1,.sda=66,.scl=57,.addr=0x2c,.scl_func=3,.sda_func=2},
         .rst={.pin=28,.delay_ms=100,.active_low=1},
         .int_pin={.pin=19,.signal=L_INT_EDGE_FALL,.pull=LIOT_FORCE_PULL_UP},
-        .sensor=&g_liot_tp_bl6178,.fw_auto_update=0
+        .sensor=&sensor,.fw_auto_update=0
     };
+    sensor=g_liot_tp_bl6178;
+    sensor.func.read_touch=read_contact;
     samples=osMessageQueueNew(24,sizeof(Sample),NULL);
     if (!samples) return false;
     liot_tp_handle_t tp=liot_tp_init(&cfg);
@@ -107,17 +123,17 @@ void badge_read_touch(BadgeInput *in)
     while (osMessageQueueGet(samples,&s,NULL,0)==osOK) {
         if (s.pressed) {
             x=clamp(s.x,0,SIDE-1); y=clamp(s.y,0,SIDE-1);
-            if (!down) { x0=x; y0=y; }
+            if (!down || s.start) { x0=x; y0=y; in->touched=true; }
             down=true;
         } else if (down) {
             down=false;
             in->released=true;
-            in->dx=x-x0; in->dy=y-y0;
             break; /* Preserve consecutive taps between refreshes. */
         }
     }
     in->x=x;
     in->y=y;
+    if (down || in->released) { in->dx=x-x0; in->dy=y-y0; }
     in->down=down;
 }
 
@@ -159,13 +175,16 @@ void badge_display_run(BadgeFrame draw)
         last=now;
         BadgeInput in={.ms=ms, .x=SIDE/2, .y=SIDE/2};
         draw(&in);
-        int rc=liot_lcd_write(lcd,0,0,SIDE-1,SIDE-1,(uint8_t *)badge_pixels);
+        int rc=LIOT_LCD_OK;
+        if (!in.skip_refresh || write_failed)
+            rc=liot_lcd_write(lcd,0,0,SIDE-1,SIDE-1,(uint8_t *)badge_pixels);
         if (rc!=LIOT_LCD_OK) {
             if (!write_failed) liot_trace("[badge] LCD write failed rc=%d\r\n",rc);
             liot_rtos_task_sleep_ms(100);
         }
         write_failed=rc!=LIOT_LCD_OK;
         uint32_t work=(osKernelGetTickCount()-now)*1000U/freq;
-        liot_rtos_task_sleep_ms(work<50?50-work:1);
+        uint32_t period=in.frame_ms ? in.frame_ms : 50;
+        liot_rtos_task_sleep_ms(work<period?period-work:1);
     }
 }

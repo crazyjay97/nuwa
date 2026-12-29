@@ -136,6 +136,10 @@ static void badge_frame(BadgeInput *in)
 
 For tilt controls, call `badge_read_tilt(in)` and read the raw accelerometer values `in->ax`, `in->ay`, and `in->az` when `in->tilt_ok` is true. The touch controller and accelerometer initialize on first use. The RTC interface reads the time without setting it. The linker removes unused functions.
 
+After `badge_read_touch(in)`, use `in->touched` for a new press, `in->down` for a held contact and `in->released` for a lift. A quick tap can set both `touched` and `released` in the same frame. The contact started at `(in->x - in->dx, in->y - in->dy)`.
+
+The loop targets 50 ms per frame by default. Set `in->frame_ms` in the callback to request a different interval. Set `in->skip_refresh = true` when the frame is unchanged to keep sampling inputs without transferring the framebuffer. Both settings reset before each callback.
+
 To migrate a round display application from 0.2.0, remove `rtc` and `tilt` from the TOML file, change the callback parameter to a writable `BadgeInput *`, and read the required inputs in the callback. Add the following entry point to your application.
 
 ```c

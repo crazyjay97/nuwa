@@ -11,6 +11,9 @@ typedef struct {
     int year, month, day, hour, minute, second;
     bool tilt_ok;
     int ax, ay, az;
+    bool touched; /* New contact, including a whole tap between two frames. */
+    bool skip_refresh; /* Callback may leave the previous image on the LCD. */
+    uint16_t frame_ms; /* Zero keeps the default 50 ms frame period. */
 } BadgeInput;
 
 typedef struct { int w, h; const uint8_t *a4; } Label;
