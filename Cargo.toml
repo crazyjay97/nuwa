@@ -1,0 +1,12 @@
+[workspace]
+members = ["crates/nuwa", "crates/nuwa-cat1"]
+resolver = "2"
+
+[workspace.package]
+version = "0.5.1"
+edition = "2021"
+publish = false
+
+[profile.release]
+opt-level = "s"
+strip = true

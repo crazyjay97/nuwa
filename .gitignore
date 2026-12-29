@@ -1,0 +1,13 @@
+/target/
+/dist/
+
+# Local SDKs and build tools
+/sdk/
+/sdks/
+/CAT1.bis_OpenCPU*/
+/CAT1-Open-*/
+/arm-runtime/
+/zig/
+/.nuwa/
+gccout/
+*.binpkg

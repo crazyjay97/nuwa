@@ -1,0 +1,73 @@
+# OpenCPU selection table. Names use Makefile.modem spelling.
+# SDK defaults are loaded from rules/Makefile.modem. A row alone never proves a package is installed.
+# The reference leaves F6C blank. This SDK maps NT26F6C0 to F6C_A.
+
+[[target]]
+series = "NT26-K B"
+chip = "EC716E"
+base_pkg = "K2B_A"
+modems = ["NT26K2B3"]
+variant = "Standard"
+
+[[target]]
+series = "NT26-K E"
+chip = "EC716E"
+base_pkg = "K2E_A"
+modems = ["NT26K2E0", "NT26K2E0_0G", "NT26K2E1_0G"]
+variant = "GNSS"
+
+[[target]]
+series = "NT26-F C"
+chip = "EC718PM"
+base_pkg = "F6C_A"
+modems = ["NT26F6C0"]
+variant = "Wide voltage"
+
+[[target]]
+series = "NT26-F D"
+chip = "EC718PM"
+base_pkg = "F6D_A"
+modems = ["NT26F6D0", "NT26F6D0_EU", "NT26F6D0_LA", "NT26F6D0_NA"]
+variant = "Standard"
+
+[[target]]
+series = "NT26-F D"
+chip = "EC718PM"
+base_pkg = "F6D_B"
+modems = ["NT26F6D0"]
+variant = "VSIM"
+
+[[target]]
+series = "NT26-F D"
+chip = "EC718UM"
+base_pkg = "F8D_A"
+modems = ["NT26F8D0"]
+variant = "8 MB Flash"
+
+[[target]]
+series = "NT26-F D"
+chip = "EC718PM"
+base_pkg = "F6D_GL"
+modems = ["NT26F6D0_GL"]
+variant = "Global"
+
+[[target]]
+series = "NT26-F D"
+chip = "EC718PM"
+base_pkg = "F6D_GL_B"
+modems = ["NT26F6D0_GL"]
+variant = "Global VSIM"
+
+[[target]]
+series = "NT26-F D9"
+chip = "EC718HM"
+base_pkg = "F9D_A"
+modems = ["NT26F9D0"]
+variant = "Badge 1698W"
+
+[[target]]
+series = "NT26-F D9"
+chip = "EC718HM"
+base_pkg = "F9D_B"
+modems = ["NT26F9D0"]
+variant = "VSIM"
