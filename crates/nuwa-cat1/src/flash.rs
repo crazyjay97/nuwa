@@ -19,10 +19,13 @@ pub const HELP: &str = "Nuwa / Cat.1 USB flash (1698W F8D_A / F9D_A)
   nuwa cat1 flash --probe              Read AT+CGMR only
   nuwa cat1 flash --check [FILE.binpkg]  Validate locally without opening USB
   nuwa cat1 flash [FILE.binpkg]          Confirm, replace APP0, verify and reboot
+  nuwa cat1 flash --recover [FILE.binpkg]  Retry APP0 from Boot mode after interruption
   nuwa cat1 flash --yes [FILE.binpkg]    Skip the interactive confirmation
 
 Without a file, use the project's single application package in gccout/.
 Connect one powered badge in AT mode. Close other USB and serial tools.
+Recovery checks the installed AP and rewrites APP0 from byte zero.
+A recognized previous agent is reset first, then AT and ROM are checked.
 Only the standard application partition 0x00A71000..0x00D24FFF is erased.
 This command does not build the project or download firmware.";
 
@@ -178,6 +181,38 @@ fn default_path() -> Result<PathBuf> {
     Ok(paths.pop().unwrap())
 }
 
+fn confirm() -> Result<()> {
+    if !io::stdin().is_terminal() {
+        return Err("Confirmation requires a terminal. Use --yes for unattended flashing.".into());
+    }
+    print!("Replace the application on this badge? [y/N] ");
+    io::stdout().flush().map_err(fail)?;
+    let mut line = String::new();
+    io::stdin().read_line(&mut line).map_err(fail)?;
+    if !matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+        return Err("Cancelled before flashing".into());
+    }
+    Ok(())
+}
+
+fn start_from_at(port: &usb::Location, at: usb::Usb, model: &str, yes: bool) -> Result<()> {
+    let mut at = Stream::new(at);
+    let version = at.identify()?;
+    verify_model(&version, model)?;
+    println!("AT       {version}");
+    if !yes {
+        confirm()?;
+        if at.identify()? != version {
+            return Err("AT response changed while confirming".into());
+        }
+    }
+    println!("USB      Switching to Boot mode");
+    at.at("AT+ECRST=delay,599", 1500, true)?;
+    drop(at);
+    let boot = usb::wait(port, usb::BOOT, 12)?;
+    download::load_agent(&mut Stream::new(boot))
+}
+
 pub fn run(args: &[String]) -> Result<()> {
     if args == ["--probe"] {
         let (_, at) = usb::at()?;
@@ -188,10 +223,11 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         return Ok(());
     }
-    let (mut check, mut yes, mut file) = (false, false, None);
+    let (mut check, mut yes, mut recover, mut file) = (false, false, false, None);
     for arg in args {
         match arg.as_str() {
-            "--check" if !check && !yes => check = true,
+            "--check" if !check && !yes && !recover => check = true,
+            "--recover" if !recover && !check => recover = true,
             "--yes" if !yes && !check => yes = true,
             s if !s.starts_with('-') && file.is_none() => file = Some(PathBuf::from(s)),
             _ => return Err("Invalid flash arguments. See 'nuwa cat1 flash --help'.".into()),
@@ -211,34 +247,26 @@ pub fn run(args: &[String]) -> Result<()> {
         println!("Offline package checks passed. No device opened.");
         return Ok(());
     }
-    let (port, at) = usb::at()?;
-    let mut at = Stream::new(at);
-    let version = at.identify()?;
-    verify_model(&version, pkg.model)?;
-    println!("AT       {version}");
-    if !yes {
-        if !io::stdin().is_terminal() {
-            return Err(
-                "Confirmation requires a terminal. Use --yes for unattended flashing.".into(),
-            );
+    let port = if recover {
+        let (port, boot) = usb::boot()?;
+        println!("Recovery Checking Boot state before rewriting APP0 from byte zero");
+        if !yes {
+            confirm()?;
         }
-        print!("Replace the application on this badge? [y/N] ");
-        io::stdout().flush().map_err(fail)?;
-        let mut line = String::new();
-        io::stdin().read_line(&mut line).map_err(fail)?;
-        if !matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
-            return Err("Cancelled before reboot".into());
+        let state = download::recover(&mut Stream::new(boot), &pkg).map_err(|err| {
+            format!("{err}. No erase attempted. Reset the badge and check its USB mode.")
+        })?;
+        if state == download::Recovery::AwaitAt {
+            println!("USB      Previous agent reset. Waiting for AT");
+            let at = usb::wait(&port, usb::AT, 30)?;
+            start_from_at(&port, at, pkg.model, true)?;
         }
-        if at.identify()? != version {
-            return Err("AT response changed while confirming".into());
-        }
-    }
-    println!("USB      Switching to Boot mode");
-    at.at("AT+ECRST=delay,599", 1500, true)?;
-    drop(at);
-    let boot = usb::wait(&port, usb::BOOT, 12)?;
-    println!("ROM      Loading RAM agent");
-    download::load_agent(&mut Stream::new(boot))?;
+        port
+    } else {
+        let (port, at) = usb::at()?;
+        start_from_at(&port, at, pkg.model, yes)?;
+        port
+    };
     std::thread::sleep(Duration::from_millis(300));
     let agent = usb::wait(&port, usb::BOOT, 6)?;
     download::application(&mut Stream::new(agent), &pkg)?;

@@ -19,7 +19,7 @@ const HELP: &str = "Nuwa / Cat.1\n\nUsage
   nuwa cat1 init [directory] [--board badge1698|openkit|generic] [--modem MODEL] [--base-pkg PACKAGE]
   nuwa cat1 config
   nuwa cat1 build [--incremental] [--zig-cc | --gcc | --make] [KEY=VALUE ...]
-  nuwa cat1 flash [--probe | [--check | --yes] [FILE.binpkg]]
+  nuwa cat1 flash [--probe | --check [FILE.binpkg] | [--recover] [--yes] [FILE.binpkg]]
   nuwa cat1 pack -M <SDK merge arguments>
   nuwa cat1 clean
   nuwa cat1 doctor

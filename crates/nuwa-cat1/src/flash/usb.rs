@@ -44,10 +44,20 @@ pub fn at() -> Result<(Location, Usb)> {
     let d = find()?
         .ok_or("No 3505:0003 AT device. Connect one powered badge with a USB data cable.")?;
     if ids(&d) != AT {
-        return Err("Already in Boot mode. Restart the badge in AT mode first.".into());
+        return Err("Already in Boot mode. Restart in AT mode, or use 'nuwa cat1 flash --recover' for an interrupted APP0 update.".into());
     }
     let port = location(&d)?;
     println!("USB      3505:0003 bus {} port {:?}", port.0, port.1);
+    Ok((port, open(d)?))
+}
+
+pub fn boot() -> Result<(Location, Usb)> {
+    let d = find()?.ok_or("No 17d1:0001 Boot device. Connect one badge in Boot mode.")?;
+    if ids(&d) != BOOT {
+        return Err("Device is in AT mode. Use 'nuwa cat1 flash' without --recover.".into());
+    }
+    let port = location(&d)?;
+    println!("USB      17d1:0001 bus {} port {:?}", port.0, port.1);
     Ok((port, open(d)?))
 }
 

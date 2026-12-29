@@ -53,14 +53,15 @@ impl Link {
             6 + b[5] as usize + if self == Self::Rom { 0 } else { 4 }
         }
     }
+    pub fn valid_header(self, cmd: u8, index: u8, b: &[u8]) -> bool {
+        b.len() >= 6
+            && b[0] == cmd
+            && b[1] == index.wrapping_add(u8::from(cmd == 0x32))
+            && b[2..4] == self.ids()
+            && b[4] == 0
+    }
     pub fn reply(self, cmd: u8, index: u8, b: &[u8]) -> Result<&[u8]> {
-        if b.len() < 6
-            || self.required(b) != b.len()
-            || b[0] != cmd
-            || b[1] != index.wrapping_add(u8::from(cmd == 0x32))
-            || b[2..4] != self.ids()
-            || b[4] != 0
-        {
+        if !self.valid_header(cmd, index, b) || self.required(b) != b.len() {
             return Err(format!(
                 "Invalid {self:?} reply for command 0x{cmd:02x}, index {index}"
             ));

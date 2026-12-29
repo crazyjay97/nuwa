@@ -79,14 +79,6 @@ fn fixture(root: &Path) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, b"fixture").unwrap();
     }
-    if !cfg!(any(
-        windows,
-        all(target_os = "linux", target_arch = "x86_64")
-    )) {
-        let bin = root.join("tools/toolchain/gcc/bin");
-        fs::create_dir_all(&bin).unwrap();
-        fs::write(bin.join("arm-none-eabi-gcc"), "fixture").unwrap();
-    }
     for (pkg, chip) in [
         ("F9D_A", "EC718HM"),
         ("F9D_B", "EC718HM"),
@@ -185,6 +177,10 @@ fn flash_rejects_invalid_options_ambiguous_outputs_and_invalid_packages_offline(
     for args in [
         &["flash", "--probe", "--yes"][..],
         &["flash", "--check", "--yes"],
+        &["flash", "--recover", "--check"],
+        &["flash", "--check", "--recover"],
+        &["flash", "--recover", "--recover"],
+        &["flash", "--probe", "--recover"],
         &["flash", "--force"],
         &["flash", "--full"],
     ] {

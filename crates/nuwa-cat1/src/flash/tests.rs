@@ -157,10 +157,30 @@ impl Device {
                 response[6] ^= 1;
             }
             if !lpc && cmd == 0x20 {
-                response.splice(0..0, [0xaa, 0xd3, 2, 0x2b]);
+                let mut echoes = 1;
+                if self.sent == 65536 {
+                    match self.fault {
+                        "no-echo" => echoes = 0,
+                        "double" | "double-split" => echoes = 2,
+                        "excess" => echoes = 5,
+                        "version-index" => response[1] = 1,
+                        "version-crc" => response[6] ^= 1,
+                        "partial-echo" => {
+                            response.splice(0..0, [0xaa, 0xd3, 2, 0x2a]);
+                        }
+                        _ => {}
+                    }
+                }
+                response.splice(0..0, wire::Link::Agent.sync().repeat(echoes));
             }
         }
-        self.pending.extend(response.chunks(7).map(|s| s.to_vec()));
+        let packet = match self.fault {
+            "double" => 64,
+            "double-split" => 1,
+            _ => 7,
+        };
+        self.pending
+            .extend(response.chunks(packet).map(|s| s.to_vec()));
         Ok(())
     }
 }
@@ -169,8 +189,16 @@ impl Transport for Device {
         assert!(!b.is_empty() && b.len() <= 64);
         if self.frame.is_empty() && b.len() == 4 && b[1..] == [0xd3, 2, 0x2b] {
             self.sync_count += 1;
-            if self.rom && self.sync_count % 2 == 1 {
-                return Ok(());
+            if b == wire::Link::Rom.sync() {
+                if self.sync_count % 2 == 1 {
+                    return Ok(());
+                }
+                if !self.rom {
+                    let last = if self.fault == "unknown" { 0xef } else { 0xee };
+                    self.pending.push_back(vec![0x2b, 0x02]);
+                    self.pending.push_back(vec![0xd3, last]);
+                    return Ok(());
+                }
             }
             self.pending.extend(b.iter().map(|&n| vec![n]));
             if self.rom {
@@ -235,6 +263,76 @@ fn fragmented_upload_erase_write_full_readback_and_reset() {
     expect_success(&sample(), "");
     expect_success(&sample(), "shift");
 }
+#[test]
+fn agent_echoes_at_second_block() {
+    let mut pkg = sample();
+    pkg.app.resize(72048, 0x5a);
+    for fault in ["no-echo", "double", "double-split"] {
+        expect_success(&pkg, fault);
+    }
+    for (fault, reason) in [
+        ("excess", "AA, D3, 02, 2B"),
+        ("version-index", "20, 01"),
+        ("partial-echo", "AA, D3, 02, 2A"),
+        ("version-crc", "Bad Agent CRC"),
+    ] {
+        let (d, r) = run(&pkg, fault);
+        let msg = r.unwrap_err();
+        assert!(
+            msg.contains("offset 0x00010000") && msg.contains(reason),
+            "{msg}"
+        );
+        assert_eq!((d.sent, d.reads, d.resets), (65536, 0, 0));
+    }
+}
+#[test]
+fn recover_only_resets_a_matching_previous_agent() {
+    let pkg = sample();
+    for fault in ["", "wrong", "short", "crc", "unknown"] {
+        let mut stream = Stream::new(Device::new(pkg.tag, fault));
+        stream.io.rom = false;
+        let result = download::recover(&mut stream, &pkg);
+        if fault.is_empty() {
+            assert_eq!(result.unwrap(), download::Recovery::AwaitAt);
+        } else {
+            assert!(result.is_err());
+        }
+        let d = stream.io;
+        assert_eq!(d.probes, usize::from(fault != "unknown"));
+        assert_eq!(d.resets, usize::from(fault.is_empty()));
+        assert_eq!((d.erased, d.sent, d.part), (0, 0, 0));
+    }
+    let mut stream = Stream::new(Device::new(pkg.tag, ""));
+    stream.io.rom = false;
+    assert!(download::load_agent(&mut stream).is_err());
+    assert_eq!(stream.io.calls, 0);
+}
+
+#[test]
+fn recover_from_rom_still_requires_rom_and_base_checks() {
+    let pkg = sample();
+    for fault in ["", "rom", "tail", "wrong"] {
+        let mut stream = Stream::new(Device::new(pkg.tag, fault));
+        let result = download::recover(&mut stream, &pkg);
+        if matches!(fault, "rom" | "tail") {
+            assert!(result.is_err());
+            assert_eq!(stream.io.part, 0);
+        } else {
+            assert_eq!(result.unwrap(), download::Recovery::AgentLoaded);
+            assert_eq!(stream.io.part, 2);
+            stream.io.rom = false;
+            let write = download::application(&mut stream, &pkg);
+            assert_eq!(write.is_ok(), fault.is_empty());
+            assert_eq!(stream.io.probes, 1);
+        }
+        if fault.is_empty() {
+            assert_eq!(stream.io.reads, pkg.app.len());
+        } else {
+            assert_eq!(stream.io.erased, 0);
+        }
+    }
+}
+
 #[test]
 fn reject_mismatch_crc_or_short_probe_before_erase() {
     for fault in ["wrong", "crc", "short"] {

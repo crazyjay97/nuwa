@@ -27,6 +27,8 @@ Extract the universal Mac test archive and open Terminal in the directory contai
 
 Replace `./my-app.binpkg` with your application package. The first command reads the model over AT. The second checks the file offline. The third asks for confirmation before restarting the device and replacing the application. Inside a Nuwa project, omit the filename to select the single application package in `gccout/`. Flashing supports the standard APP0 partition on F8D_A and F9D_A. See [USB flashing on macOS](docs/mac-usb.md).
 
+If an interrupted update leaves the badge in Boot mode, use a build from this repository and run `./nuwa cat1 flash --recover ./my-app.binpkg`. Recovery erases APP0 again and writes the application from the beginning. If the badge has returned to AT mode, use the regular `flash` command. Check `./nuwa cat1 flash --help` for `--recover`. Older test archives lack this option.
+
 ## Build on Windows
 
 The Windows x64 release includes the Cat.1 adapter and Zig 0.14.1. When you run `nuwa cat1 build`, Zig Build schedules the build, ARM GCC 10.2.1 compiles and links the firmware, and Nuwa produces the base and application packages. The default workflow requires no Make, MSYS, or fcelf installation.

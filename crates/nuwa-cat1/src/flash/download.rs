@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 
 const BLOCK: usize = 65536;
 const READ: usize = 240;
+const MAX_AGENT_ECHOES: usize = 4;
 const HEADER: u32 = 0x54494d48;
 const RAM: u32 = 0x4f424d49;
 const APP: u32 = 0x464c5849;
@@ -38,18 +39,18 @@ fn header(id: u32, bytes: &[u8]) -> [u8; 272] {
 }
 
 impl<T: Transport> Stream<T> {
-    fn echo_tail(&mut self, first: u8, hello: [u8; 4]) -> Result<()> {
-        if first != hello[0] || self.read(3, 500)? != hello[1..] {
-            return Err("Invalid handshake echo".into());
-        }
-        Ok(())
+    fn handshake_word(&mut self, first: u8) -> Result<[u8; 4]> {
+        let mut word = [first; 4];
+        word[1..].copy_from_slice(&self.read(3, 500)?);
+        Ok(word)
     }
-    fn sync(&mut self, link: Link) -> Result<()> {
+
+    fn begin_sync(&mut self, link: Link) -> Result<[u8; 4]> {
         let hello = link.sync();
         if !self.buffered.is_empty() {
             return Err("Unexpected bytes before handshake".into());
         }
-        for attempt in 0..if link == Rom { 50 } else { 80 } {
+        for _ in 0..if link == Rom { 50 } else { 80 } {
             self.send(&hello)?;
             let wait = match link {
                 Rom => {
@@ -59,7 +60,7 @@ impl<T: Transport> Stream<T> {
                     130
                 }
                 Lpc => 100,
-                Agent if attempt % 2 == 0 => 3,
+                // Give the agent time to finish the previous flash block before resending.
                 Agent => 140,
             };
             // Stop sending after the first byte, even when the other three
@@ -67,33 +68,63 @@ impl<T: Transport> Stream<T> {
             let Some(first) = self.byte(deadline(wait), false)? else {
                 continue;
             };
-            self.echo_tail(first, hello)?;
-            if link == Rom {
-                if self.byte(deadline(65), false)?.is_some_and(|b| b != 0) {
-                    return Err("ROM rejected the handshake".into());
-                }
-            } else if let Some(extra) = self.byte(deadline(16), false)? {
-                self.echo_tail(extra, hello)?;
-            }
-            if !self.buffered.is_empty() {
-                return Err("Unexpected bytes after handshake".into());
-            }
-            return Ok(());
+            return self.handshake_word(first);
         }
         Err(format!("{link:?} handshake timed out"))
+    }
+
+    fn finish_sync(&mut self, link: Link, echo: [u8; 4]) -> Result<()> {
+        if echo != link.sync() {
+            return Err(format!("Invalid {link:?} handshake echo {echo:02X?}"));
+        }
+        if link == Rom {
+            if self.byte(deadline(65), false)?.is_some_and(|b| b != 0) {
+                return Err("ROM rejected the handshake".into());
+            }
+        } else {
+            let limit = if link == Agent { MAX_AGENT_ECHOES } else { 1 };
+            for _ in 0..limit {
+                let Some(extra) = self.byte(deadline(16), false)? else {
+                    break;
+                };
+                let echo = self.handshake_word(extra)?;
+                if echo != link.sync() {
+                    return Err(format!("Invalid extra {link:?} handshake echo {echo:02X?}"));
+                }
+            }
+        }
+        if !self.buffered.is_empty() {
+            return Err("Unexpected bytes after handshake".into());
+        }
+        Ok(())
+    }
+
+    fn sync(&mut self, link: Link) -> Result<()> {
+        let echo = self.begin_sync(link)?;
+        self.finish_sync(link, echo)
     }
 
     fn command(&mut self, link: Link, cmd: u8, index: u8, data: &[u8]) -> Result<Vec<u8>> {
         let frame = link.frame(cmd, index, data);
         self.send(&frame)?;
         let mut reply = self.read(6, if cmd == 0x10 { 12000 } else { 5000 })?;
-        if link == Agent && cmd == 0x20 && reply[..4] == Agent.sync() {
-            // One exact late echo can be coalesced with GET_VERSION.
-            if reply[4..] != [0x20, 0] {
-                return Err("Invalid late agent echo".into());
+        if link == Agent && cmd == 0x20 {
+            // Only GET_VERSION follows an agent handshake. Strip complete sync
+            // words, never scan past unknown bytes or resend the command.
+            let mut echoes = 0;
+            while reply[..4] == Agent.sync() && echoes < MAX_AGENT_ECHOES {
+                reply.drain(..4);
+                reply.extend(self.read(4, 500)?);
+                echoes += 1;
             }
-            reply.drain(..4);
-            reply.extend(self.read(4, 500)?);
+            if !link.valid_header(cmd, index, &reply) {
+                return Err(format!(
+                    "Invalid agent GET_VERSION after {echoes} late echo(es), header {reply:02X?}"
+                ));
+            }
+            if echoes > 1 {
+                println!("Agent    Received {echoes} late handshake echoes");
+            }
         }
         reply.extend(self.read(link.required(&reply) - 6, 2000)?);
         if !self.buffered.is_empty() {
@@ -167,6 +198,32 @@ impl<T: Transport> Stream<T> {
 
 pub(super) fn load_agent<T: Transport>(s: &mut Stream<T>) -> Result<()> {
     s.sync(Rom)?;
+    upload_agent(s)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Recovery {
+    AgentLoaded,
+    AwaitAt,
+}
+
+pub(super) fn recover<T: Transport>(s: &mut Stream<T>, pkg: &Package) -> Result<Recovery> {
+    let echo = s.begin_sync(Rom)?;
+    // Observed on an interrupted F8D_A download. This is NOT a ROM ACK.
+    // Only allow an LPC model check and reset here, never erase via the old agent.
+    if echo == [0x2b, 0x02, 0xd3, 0xee] {
+        println!("Recovery Checking installed AP before resetting previous agent");
+        s.check_base(pkg)?;
+        s.reset()?;
+        return Ok(Recovery::AwaitAt);
+    }
+    s.finish_sync(Rom, echo)?;
+    upload_agent(s)?;
+    Ok(Recovery::AgentLoaded)
+}
+
+fn upload_agent<T: Transport>(s: &mut Stream<T>) -> Result<()> {
+    println!("ROM      Loading RAM agent");
     s.transfer(Rom, HEADER, &header(RAM, AGENT))?;
     s.sync(Rom)?;
     s.transfer(Rom, RAM, AGENT)
@@ -200,8 +257,9 @@ pub(super) fn application<T: Transport>(s: &mut Stream<T>, pkg: &Package) -> Res
     s.transfer(Agent, HEADER, &header(APP, &pkg.app))?;
     for (i, chunk) in pkg.app.chunks(BLOCK).enumerate() {
         s.io.pause(30);
-        s.sync(Agent)?;
-        s.transfer(Agent, APP, chunk)?;
+        s.sync(Agent)
+            .and_then(|_| s.transfer(Agent, APP, chunk))
+            .map_err(|e| format!("APP0 offset 0x{:08X}: {e}", i * BLOCK))?;
         println!(
             "Write    {}/{} bytes",
             i * BLOCK + chunk.len(),

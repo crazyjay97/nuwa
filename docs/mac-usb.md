@@ -34,7 +34,18 @@ The original test kit was cross-compiled on Windows and had not been run on a Ma
 4. `--check` only reads the file. The flash command displays the file path, SHA-256 digest of the entire package, device model, application size, and erase range. Review them, then type `y` to proceed or press Enter to cancel. Keep the USB cable connected and the device powered during the update.
 5. After `Verified APP0 and AT reconnect` appears, check the display, touch input, and startup after a power cycle. If Nuwa reports `APP0 verified, restart not confirmed`, the readback matched but Nuwa could not confirm the AT connection after restart. Check the badge and power supply, then retry `--probe`.
 
-If extraction removed the execute permissions, run `chmod +x ./nuwa ./nuwa-cat1`. If Nuwa cannot find the AT port, check the data cable, power supply, and USB access permissions. If the badge is already in Boot mode, try a normal restart first. If an interrupted update prevents startup, use the official recovery tool and firmware for your hardware. This version of Nuwa does not support full device recovery.
+If extraction removed the execute permissions, run `chmod +x ./nuwa ./nuwa-cat1`. If Nuwa cannot find the AT port, check the data cable, power supply, and USB access permissions.
+
+## Recover APP0 after an interrupted update
+
+These steps require a build from the current source tree. Run `./nuwa cat1 flash --help` and check that it lists `--recover`. The older Mac test kit lacks this option.
+
+1. Connect only one badge and run `./nuwa cat1 flash --probe`. If the AT model matches the application, use the regular `flash` command.
+2. If Nuwa reports `Already in Boot mode`, verify the badge model and the application package used for the interrupted update. Run `./nuwa cat1 flash --recover ./my-app.binpkg`. You can omit the filename in the project directory. After confirmation, recovery erases the entire APP0 partition and writes the application from the beginning. Never use `*_base.binpkg`.
+3. If the previous RAM agent returns a recognized handshake response, Nuwa checks the installed AP model record, resets the badge, waits for the AT device on the same port, and checks the model again. If the badge is already in Boot ROM, AT queries are unavailable. Nuwa checks the ROM directly and loads the embedded agent. Both paths check the AP record with a fresh agent before erasing. Unknown responses, model conflicts, and validation failures stop the update.
+4. If the handshake times out or the badge fails to reconnect after reset, check the power supply, restart the badge fully, and check its USB mode again. If recovery still fails, use the official recovery tool and firmware for your hardware. Nuwa supports APP0 updates only.
+
+Hardware tests on a Mac with Apple silicon covered both regular flashing and recovery from a running RAM agent on an F8D_A badge. Both tests wrote 72,048 bytes, verified the full readback, and confirmed AT reconnection. Recovery starting directly in Boot ROM was tested in simulation only. These tests did not cover F9D_A hardware, the display, or touch input.
 
 ## Scope and safeguards
 
@@ -59,4 +70,4 @@ Run `cargo test --workspace --locked` for the standard tests. To replay the prot
 NUWA_TEST_BINPKG=/path/to/app.binpkg cargo test --locked -p nuwa-cat1 --bin nuwa-cat1 replay_local_package_without_hardware -- --ignored
 ```
 
-On Windows, both samples in the original test kit passed offline checks with Nuwa and Open. F9D_A also passed Studio's local precheck. Protocol simulations cover fragmented replies, invalid ROM trailing bytes, AP identification, block erases and writes, readback, reset, and failure handling. Testing on a Mac still needs to cover port contention, USB re-enumeration, and startup on a physical badge.
+On Windows, both samples in the original test kit passed offline checks with Nuwa and Open. F9D_A also passed Studio's local precheck. Protocol simulations cover fragmented replies, invalid ROM trailing bytes, AP identification, block erases and writes, readback, reset, and failure handling. The original test kit did not undergo hardware testing on a Mac.
