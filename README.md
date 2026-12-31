@@ -234,3 +234,7 @@ cargo run -p nuwa-cat1 -- targets NT26F9D0
 ```
 
 The `nuwa-cat1` binary embeds the target catalog and templates. After editing either, rebuild the adapter with `cargo build --release --locked -p nuwa-cat1` and rerun `.\install.ps1` to update the installed binary.
+
+## License
+
+Nuwa, including its project templates and board support code, is released under the [MIT License](LICENSE). The separately installed SDK and toolchains have their own licenses.

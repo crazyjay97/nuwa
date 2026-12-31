@@ -34,7 +34,7 @@ def main(platform):
         package.mkdir()
         for filename in (launcher, "nuwa-cat1" + ext):
             shutil.copy2(release / filename, package)
-        for filename in ("README.md", "SKILL.md"):
+        for filename in ("LICENSE", "README.md", "SKILL.md"):
             shutil.copy2(filename, package)
         shutil.copytree("docs", package / "docs")
         if windows:
